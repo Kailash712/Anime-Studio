@@ -1,4 +1,4 @@
-const CACHE_NAME = "anime-studio-v3-cache-1";
+const CACHE_NAME = "anime-studio-v5-cache-1";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {

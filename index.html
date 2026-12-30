@@ -1203,6 +1203,51 @@
   }
 
 
+
+  /* Style Lock Bar (Protects Locked Channel Defaults from Accidental Taps) */
+  .style-lock-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .style-lock-bar.locked {
+    background: var(--green-bg);
+    border-color: var(--green-border);
+  }
+  .style-lock-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .style-lock-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  .style-lock-bar.locked .style-lock-title {
+    color: var(--green-text);
+  }
+  .style-lock-sub {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+  .style-lock-bar.locked .style-lock-sub {
+    color: var(--green-text);
+    opacity: 0.82;
+  }
+  .style-locked-area {
+    opacity: 0.56;
+    transition: opacity 0.14s ease;
+  }
+
   /* Sync Inspector (Tap any word to jump + Unlock Anyway) */
   .sync-words {
     display: flex;
@@ -1607,10 +1652,18 @@
       <summary>
         <span>Layout &amp; Style</span>
         <span class="fold-right">
-          <span class="badge ok" id="modeTagBadge">4:3 • Clean Trim</span>
+          <span class="badge ok" id="modeTagBadge">4:3 • Clean Trim • Locked</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </span>
       </summary>
+
+      <div id="styleLockBar" class="style-lock-bar locked">
+        <div class="style-lock-meta">
+          <span id="styleLockTitle" class="style-lock-title">Channel Style Locked</span>
+          <span id="styleLockSub" class="style-lock-sub">9:16 · 4:3 Tall · Clean Trim · 88/47/17 protected</span>
+        </div>
+        <button type="button" id="toggleStyleLockBtn" class="btn btn-outline btn-sm">Unlock</button>
+      </div>
 
       <div id="frameBoxWrap">
         <div class="pill-group-head">
@@ -1964,7 +2017,8 @@
     makoModel: 'gemini-3.8-flash-tts',
     makoVoice: 'Mako',
     makoTemp: '0.85',
-    makoTrimGaps: true
+    makoTrimGaps: true,
+    styleLocked: true
   };
 
   const MAKO_STYLE_PROMPT = "Speak like a sharp, witty US anime recap storyteller telling a crazy scene to a friend, close-mic. Brisk, punchy, natural pace around 178 words per minute, with short tight pauses and no long gaps between sentences. Dry, sarcastic delivery on jokes only; clean, confident energy on power reveals and fight impacts. Lift the energy on the hook and closing question of each part. Never robotic, slow, or overly theatrical.";
@@ -2049,6 +2103,8 @@
     frameBoxWrap: $('frameBoxWrap'), frameBoxHint: $('frameBoxHint'),
     frame43Btn: $('frame43Btn'), frame11Btn: $('frame11Btn'), frame169Btn: $('frame169Btn'),
     modeAutoBtn: $('modeAutoBtn'), modeDockBtn: $('modeDockBtn'), modeCleanBtn: $('modeCleanBtn'), modeTagBadge: $('modeTagBadge'),
+    styleLockBar: $('styleLockBar'), styleLockTitle: $('styleLockTitle'), styleLockSub: $('styleLockSub'), toggleStyleLockBtn: $('toggleStyleLockBtn'),
+    layoutFold: $('layoutFold'), fineTuneFold: $('fineTuneFold'),
     fxCueLbl: $('fxCueLbl'),
     cleanModeControls: $('cleanModeControls'), solidModeControls: $('solidModeControls'),
     dockPctRng: $('dockPctRng'), dockPctVal: $('dockPctVal'),
@@ -2116,6 +2172,8 @@
 
   const st = {
     ratio: '9:16',
+    styleLocked: true,
+    customLockedStyle: null,
     frameBox: '4:3',         // '4:3' | '1:1' | '16:9'
     captionMode: 'clean',    // 'clean' | 'auto' | 'dock'
     hookStyle: 'badge_text', // 'badge_text' | 'frosted_glass' | 'editorial'
@@ -3646,6 +3704,14 @@
     refreshTtsStatusLabel();
 
     if (autoPickBgm && p.bgmNote) {
+      // Auto-apply exact Steady X% volume from BGM_NOTE (e.g., "Steady 5%" or "Steady 6%")
+      const mVol = String(p.bgmNote).match(/(\d{1,2})\s*%/);
+      if (mVol) {
+        const parsedVol = clamp(parseInt(mVol[1], 10) || 6, 2, 25);
+        el.bgmVolRng.value = String(parsedVol);
+      } else {
+        el.bgmVolRng.value = PRO_DEFAULTS.bgmVol;
+      }
       if (vaultReadyPromise) { try { await vaultReadyPromise; } catch (_) {} }
       if (expectedSwitchTok !== null && expectedSwitchTok !== st.partSwitchToken) return false;
       const slot = detectVaultSlotFromNote(p.bgmNote);
@@ -3907,7 +3973,9 @@
       fxColorPop: el.fxColorPopChk.checked,
       caps: el.capsChk.checked,
       yellowPop: el.yellowPopChk.checked,
-      res: el.resSel.value
+      res: el.resSel.value,
+      styleLocked: !!st.styleLocked,
+      customLockedStyle: st.customLockedStyle || null
     };
     sSet(KEYS.state, JSON.stringify(data));
   }
@@ -4005,6 +4073,8 @@
         if (typeof d.caps === 'boolean') el.capsChk.checked = d.caps;
         if (typeof d.yellowPop === 'boolean') el.yellowPopChk.checked = d.yellowPop;
         if (d.res) el.resSel.value = d.res;
+        if (typeof d.styleLocked === 'boolean') st.styleLocked = d.styleLocked;
+        if (d.customLockedStyle && typeof d.customLockedStyle === 'object') st.customLockedStyle = d.customLockedStyle;
       } else {
         // Migrated script/cards from older app -> start fresh with Ch 1 Fast optimal defaults!
         setFrameBox(PRO_DEFAULTS.frameBox, true);
@@ -4021,9 +4091,42 @@
 
   function refreshModeBadges() {
     const capTag = st.captionMode === 'clean' ? 'Clean Trim' : (st.captionMode === 'auto' ? 'Auto-Fit Box' : 'Cinema Dock');
-    const tag = st.ratio === '9:16' ? `${st.frameBox} • ${capTag}` : `16:9 • ${capTag}`;
-    el.modeTagBadge.textContent = tag;
-    el.bigModeLbl.textContent = tag;
+    const baseTag = st.ratio === '9:16' ? `${st.frameBox} • ${capTag}` : `16:9 • ${capTag}`;
+    el.modeTagBadge.textContent = st.styleLocked ? `${baseTag} • Locked` : baseTag;
+    el.bigModeLbl.textContent = baseTag;
+  }
+
+  function applyStyleLockUI() {
+    const locked = !!st.styleLocked;
+    if (el.styleLockBar) el.styleLockBar.classList.toggle('locked', locked);
+    if (el.styleLockTitle) el.styleLockTitle.textContent = locked ? 'Channel Style Locked' : 'Style Unlocked (Editing)';
+    if (el.styleLockSub) {
+      el.styleLockSub.textContent = locked
+        ? `${st.ratio} · ${st.frameBox} · ${st.captionMode === 'clean' ? 'Clean Trim' : st.captionMode} · ${el.cardYRng.value}/${el.cardWRng.value}/${el.cardHRng.value} protected`
+        : 'Tweak any style below, then tap Lock Style to save permanently';
+    }
+    if (el.toggleStyleLockBtn) {
+      el.toggleStyleLockBtn.textContent = locked ? 'Unlock' : 'Lock Style';
+      el.toggleStyleLockBtn.className = locked ? 'btn btn-outline btn-sm' : 'btn btn-primary btn-sm';
+    }
+    const lockableControls = [
+      el.ratio916Btn, el.ratio169Btn,
+      el.frame43Btn, el.frame11Btn, el.frame169Btn,
+      el.modeCleanBtn, el.modeAutoBtn, el.modeDockBtn,
+      el.hookBadgeBtn, el.hookGlassBtn, el.hookEditBtn, el.hookFadeChk,
+      el.cropPctRng, el.belowGapRng, el.dockPctRng, el.holdSecRng, el.panXRng,
+      el.subSizeSel, el.wordsChunkSel, el.bgDarkRng, el.bgBlurRng,
+      el.capsChk, el.yellowPopChk,
+      el.fxZoomChk, el.fxSpringChk, el.fxEmotionChk, el.fxProgBarChk, el.fxGlassChk, el.fxColorPopChk,
+      el.cardYRng, el.cardWRng, el.cardHRng,
+      el.resetVisualsBtn, el.resetMotionBtn, el.resetCardPosBtn, el.resetDefBtn
+    ];
+    lockableControls.forEach((node) => {
+      if (node) node.disabled = locked;
+    });
+    if (el.frameBoxWrap) el.frameBoxWrap.classList.toggle('style-locked-area', locked);
+    if (typeof updateHistoryButtons === 'function') updateHistoryButtons();
+    refreshModeBadges();
   }
 
   function updateLabels() {
@@ -4376,6 +4479,28 @@
     "gonna": ["going", "to"], "wanna": ["want", "to"], "gotta": ["got", "to"]
   };
 
+  const SHORT_NAME_ALIASES = {
+    'li': ['lee', 'ly', 'le'],
+    'bai': ['bye', 'by', 'buy', 'bi', 'pai'],
+    'chao': ['chow', 'ciao', 'chau', 'jao', 'jow'],
+    'lu': ['loo', 'lou'],
+    'su': ['sue', 'soo'],
+    'wu': ['woo', 'wo'],
+    'yu': ['you', 'yoo'],
+    'xu': ['shoe', 'shoo', 'shu', 'su'],
+    'qi': ['chi', 'chee', 'ki'],
+    'xi': ['she', 'shi', 'shee'],
+    's': ['ass', 'es']
+  };
+
+  function isShortAliasMatch(a, b) {
+    const la = SHORT_NAME_ALIASES[a];
+    if (la && la.includes(b)) return true;
+    const lb = SHORT_NAME_ALIASES[b];
+    if (lb && lb.includes(a)) return true;
+    return false;
+  }
+
   function phoneticKey(w) {
     let s = String(w || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!s) return '';
@@ -4388,6 +4513,7 @@
       .replace(/c(?=[eiy])/g, 's')
       .replace(/x/g, 's')
       .replace(/z/g, 's')
+      .replace(/ow|ou|ao|au/g, 'o')
       .replace(/v/g, 'w')
       .replace(/y/g, 'i')
       .replace(/gh/g, '')
@@ -4423,6 +4549,7 @@
   function wordMatchScore(sw, dw) {
     if (!sw || !dw) return 0;
     if (sw === dw) return 3.2;
+    if (isShortAliasMatch(sw, dw)) return 2.5;
     const minL = Math.min(sw.length, dw.length);
     const maxL = Math.max(sw.length, dw.length);
     if (minL >= 3 && (sw.startsWith(dw) || dw.startsWith(sw))) return 2.1;
@@ -5586,15 +5713,16 @@
     return null;
   }
 
-  const CARD_SAFETY_PAD = 0.10;
+  const CARD_ENTER_PAD = 0.05;
+  const CARD_EXIT_PAD = 0.01;
   function findActiveCard(actualVidTime, extraMargin = 0) {
     const shift = parseFloat(el.cardShiftRng.value) || 0;
     for (let i = 0; i < st.cards.length; i++) {
       const c = st.cards[i];
-      const s = c.start + shift - CARD_SAFETY_PAD - extraMargin;
-      const e = c.end + shift + CARD_SAFETY_PAD + extraMargin;
+      const s = c.start + shift - CARD_ENTER_PAD - extraMargin;
+      const e = c.end + shift + CARD_EXIT_PAD + extraMargin;
       if (actualVidTime >= s && actualVidTime <= e) {
-        return { ...c, effStart: c.start + shift - CARD_SAFETY_PAD, effEnd: c.end + shift + CARD_SAFETY_PAD };
+        return { ...c, effStart: c.start + shift - CARD_ENTER_PAD, effEnd: c.end + shift + CARD_EXIT_PAD };
       }
     }
     return null;
@@ -6638,7 +6766,7 @@
     }
 
     // Bug #19 & R3-3: Tighter jump threshold on scene cut (0.35s), plus !vidEl.seeking guard to prevent infinite re-seek on slow keyframes
-    const jumpThresh = sceneChanged ? 0.35 : (isExport ? 0.70 : 0.60);
+    const jumpThresh = sceneChanged ? 0.25 : (isExport ? 0.50 : 0.45);
     const isStalled = !vidEl.paused && !vidEl.seeking && (now - syncState.lastAdvanceAt) > 480 && targetV < scVEnd - 0.2;
     const needJump = Math.abs(drift) > jumpThresh && targetV < maxSafeV - 0.08;
     const seekBlockedByActiveSeek = vidEl.seeking && (now - syncState.lastSeekAt) < 1200;
@@ -6662,7 +6790,7 @@
     }
 
     if (!vidEl.paused) {
-      const steered = clamp(mapped.baseRate + drift * 1.15, 0.45, 2.25);
+      const steered = clamp(mapped.baseRate + drift * 1.25, 0.45, 2.40);
       if (Math.abs(vidEl.playbackRate - steered) > 0.02) vidEl.playbackRate = steered;
       if (!isExport) el.speedLbl.textContent = `${steered.toFixed(2)}x`;
     }
@@ -7996,8 +8124,8 @@
   }
 
   function updateHistoryButtons() {
-    el.undoSettingBtn.disabled = hist.idx <= 0;
-    el.redoSettingBtn.disabled = hist.idx >= hist.stack.length - 1;
+    el.undoSettingBtn.disabled = !!st.styleLocked || hist.idx <= 0;
+    el.redoSettingBtn.disabled = !!st.styleLocked || hist.idx >= hist.stack.length - 1;
   }
 
   function commitStyleSnapshot(immediate = false) {
@@ -8137,17 +8265,21 @@
     toast('Manual Sync reset to 0.00s Auto!', 'ok');
   });
 
-  el.ratio916Btn.addEventListener('click', () => { if (!st.exporting) { setRatio('9:16'); commitStyleSnapshot(true); } });
-  el.ratio169Btn.addEventListener('click', () => { if (!st.exporting) { setRatio('16:9'); commitStyleSnapshot(true); } });
-  el.frame43Btn.addEventListener('click', () => { if (!st.exporting) { setFrameBox('4:3'); commitStyleSnapshot(true); } });
-  el.frame11Btn.addEventListener('click', () => { if (!st.exporting) { setFrameBox('1:1'); commitStyleSnapshot(true); } });
-  el.frame169Btn.addEventListener('click', () => { if (!st.exporting) { setFrameBox('16:9'); commitStyleSnapshot(true); } });
-  el.hookBadgeBtn.addEventListener('click', () => { if (!st.exporting) { setHookStyle('badge_text'); commitStyleSnapshot(true); } });
-  el.hookGlassBtn.addEventListener('click', () => { if (!st.exporting) { setHookStyle('frosted_glass'); commitStyleSnapshot(true); } });
-  el.hookEditBtn.addEventListener('click', () => { if (!st.exporting) { setHookStyle('editorial'); commitStyleSnapshot(true); } });
-  el.modeCleanBtn.addEventListener('click', () => { if (!st.exporting) { setCaptionMode('clean'); commitStyleSnapshot(true); } });
-  el.modeAutoBtn.addEventListener('click', () => { if (!st.exporting) { setCaptionMode('auto'); commitStyleSnapshot(true); } });
-  el.modeDockBtn.addEventListener('click', () => { if (!st.exporting) { setCaptionMode('dock'); commitStyleSnapshot(true); } });
+  const guardStyleLock = () => {
+    if (st.styleLocked) { toast('Style Locked — unlock inside Layout & Style', 'warn'); return true; }
+    return false;
+  };
+  el.ratio916Btn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setRatio('9:16'); commitStyleSnapshot(true); } });
+  el.ratio169Btn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setRatio('16:9'); commitStyleSnapshot(true); } });
+  el.frame43Btn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setFrameBox('4:3'); commitStyleSnapshot(true); } });
+  el.frame11Btn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setFrameBox('1:1'); commitStyleSnapshot(true); } });
+  el.frame169Btn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setFrameBox('16:9'); commitStyleSnapshot(true); } });
+  el.hookBadgeBtn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setHookStyle('badge_text'); commitStyleSnapshot(true); } });
+  el.hookGlassBtn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setHookStyle('frosted_glass'); commitStyleSnapshot(true); } });
+  el.hookEditBtn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setHookStyle('editorial'); commitStyleSnapshot(true); } });
+  el.modeCleanBtn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setCaptionMode('clean'); commitStyleSnapshot(true); } });
+  el.modeAutoBtn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setCaptionMode('auto'); commitStyleSnapshot(true); } });
+  el.modeDockBtn.addEventListener('click', () => { if (!st.exporting && !guardStyleLock()) { setCaptionMode('dock'); commitStyleSnapshot(true); } });
 
   const onStyleChange = () => {
     if (st.exporting) return;
@@ -8269,7 +8401,8 @@
     computeFxCues();
     rebuildCaptionChunks();
     renderFrame(st.curTime);
-    commitStyleSnapshot(true);
+    applyStyleLockUI();
+  commitStyleSnapshot(true);
     if (showMsg) toast('All Locked Ch 1 Defaults Restored!', 'ok');
   }
   el.resetDefBtn.addEventListener('click', () => applyProDefaults(true));
@@ -8501,12 +8634,30 @@
     });
   }
 
+
+  // Style Lock Toggle (1-Tap Lock/Unlock Channel Brand Preset)
+  if (el.toggleStyleLockBtn) {
+    el.toggleStyleLockBtn.addEventListener('click', () => {
+      if (st.exporting) return;
+      st.styleLocked = !st.styleLocked;
+      if (st.styleLocked) {
+        st.customLockedStyle = captureStyleSnapshot();
+        toast('Channel Style Locked permanently!', 'ok');
+      } else {
+        toast('Style Unlocked — edit & tap Lock Style when done', 'ok');
+      }
+      applyStyleLockUI();
+      saveSettings();
+    });
+  }
+
   // Boot
   loadSettings();
   refreshPartBarUI();
   parseCards();
   parseScenesAndBuildTimeline(false);
   renderFrame(0);
+  applyStyleLockUI();
   commitStyleSnapshot(true);
   pushGuardState();
   vaultReadyPromise = vaultGetAllMeta().then(() => {
